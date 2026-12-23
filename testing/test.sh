@@ -46,6 +46,7 @@ go build -o "$TMP/minimq" . || exit 1
 go build -o "$TMP/send" ./testing || exit 1
 go build -o "$TMP/subscribe" ./testing/subscribe || exit 1
 go build -o "$TMP/unsubscribe" ./testing/unsubscribe || exit 1
+go build -o "$TMP/connect" ./testing/connect || exit 1
 
 "$TMP/minimq" >"$TMP/server.log" 2>&1 &
 PIDS+=($!)
@@ -57,6 +58,9 @@ done
 # Runs first: it removes its own subscribers when done, so the queue is empty again for the next tests.
 echo "Test 0: UNSUBSCRIBE"
 "$TMP/unsubscribe" -addr "$ADDR" || FAILED=1
+
+echo "Test 0b: CONNECT"
+"$TMP/connect" -addr "$ADDR" || FAILED=1
 
 echo "Test 1: messages sent before anyone subscribes wait in the queue"
 send "early-1"

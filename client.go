@@ -5,11 +5,20 @@ import (
 	"io"
 	"log"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/go-stomp/stomp/v3/frame"
 )
+
+const stompVersion = "1.2"
+
+/*
+Outgoing is the channel to write back to client.
+outputdata is a channel intermediatery used by queue to write to the outgoing channel to write
+
+*/
 
 type Client struct {
 	conn     net.Conn
@@ -44,6 +53,11 @@ func (c *Client) startWriter() {
 				if err := c.codec.WriteFrame(f); err != nil {
 					log.Printf("write to %s: %v", c.conn.RemoteAddr(), err)
 					c.conn.Close() //not c.Close() because c.Close() is touching the map this might cause some data races
+					c.cancel()
+					return
+				}
+				if f.Command == frame.ERROR { // STOMP requires closing the connection after an ERROR
+					c.conn.Close()
 					c.cancel()
 					return
 				}
@@ -93,6 +107,8 @@ func (c *Client) Close() {
 func (c *Client) handleFrame(f *frame.Frame) {
 	addr := c.conn.RemoteAddr()
 	switch f.Command {
+	case frame.CONNECT, frame.STOMP:
+		c.handleConnect(f)
 	case frame.SEND:
 		name := strings.TrimPrefix(f.Header.Get(frame.Destination), "/queue/")
 		queue, ok := c.server.getQueue(name)
@@ -135,6 +151,31 @@ func (c *Client) handleFrame(f *frame.Frame) {
 	}
 }
 
+// handleConnect answers CONNECTED, or ERROR if the client does not speak our STOMP version.
+func (c *Client) handleConnect(f *frame.Frame) {
+	versions := strings.Split(f.Header.Get(frame.AcceptVersion), ",")
+	if !slices.Contains(versions, stompVersion) {
+		c.reply(frame.New(frame.ERROR,
+			frame.Version, stompVersion,
+			frame.Message, "unsupported version, this server speaks STOMP "+stompVersion,
+		))
+		return
+	}
+	c.reply(frame.New(frame.CONNECTED,
+		frame.Version, stompVersion,
+		frame.HeartBeat, "0,0", // no heartbeats
+	))
+}
+
+// reply hands a frame to the writer, or gives up if the connection is closing.
+func (c *Client) reply(f *frame.Frame) {
+	select {
+	case c.outgoing <- f:
+	case <-c.ctx.Done():
+	}
+}
+
+// forward to
 func (c *Client) forward(sub *Subscriber) {
 	count := 0
 	for data := range sub.outputData { //this is read only hence no need of any mutex for the writes in handleFrame.
