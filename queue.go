@@ -15,30 +15,36 @@ const (
 )
 
 type QueueOp struct {
-	Kind OpKind
-	Body []byte
-	Sub  *Subscriber
+	Kind   OpKind
+	Body   []byte
+	Sub    *Subscriber
+	Stored chan<- bool // OpEnqueue only: Run answers whether it stored the message
 }
 
 type Queue struct {
-	name     string
-	messages [][]byte
-	mailbox  chan QueueOp
-	subs     []*Subscriber
+	name        string
+	maxMessages int
+	messages    [][]byte // not sure how efficient is the slices internally as a queue
+	mailbox     chan QueueOp
+	subs        []*Subscriber
 }
 
-func NewQueue(name string) *Queue {
+func NewQueue(name string, maxMessages int) *Queue {
 	return &Queue{
-		name:    name,
-		mailbox: make(chan QueueOp),
+		name:        name,
+		maxMessages: maxMessages,
+		mailbox:     make(chan QueueOp),
 	}
 }
 
 // The methods below are how other goroutines talk to the queue. Each one puts an
 // operation in the mailbox and waits until Run takes it.
 
-func (q *Queue) Publish(body []byte) {
-	q.mailbox <- QueueOp{Kind: OpEnqueue, Body: body}
+// Publish returns false if the queue is full and the message was not stored.
+func (q *Queue) Publish(body []byte) bool {
+	stored := make(chan bool, 1) // room for the answer, so Run never waits for us
+	q.mailbox <- QueueOp{Kind: OpEnqueue, Body: body, Stored: stored}
+	return <-stored
 }
 
 func (q *Queue) Subscribe(sub *Subscriber) {
@@ -60,7 +66,13 @@ func (q *Queue) Run() {
 		switch op.Kind {
 		case OpEnqueue:
 			log.Printf("queue %s received: %q", q.name, op.Body)
+			if len(q.messages) >= q.maxMessages {
+				log.Printf("queue %s: full with %d messages, rejected", q.name, len(q.messages))
+				op.Stored <- false
+				continue
+			}
 			q.Enqueue(op.Body)
+			op.Stored <- true
 			q.deliver()
 		case OpSubscribe:
 			q.subs = append(q.subs, op.Sub)
@@ -120,6 +132,7 @@ func (q *Queue) Dequeue() ([]byte, bool) {
 		return nil, false
 	}
 	msg := q.messages[0]
+	q.messages[0] = nil // let Go free the message
 	q.messages = q.messages[1:]
 	return msg, true
 }

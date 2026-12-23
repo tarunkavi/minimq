@@ -23,6 +23,7 @@ type Client struct {
 	subs     map[string]*Subscriber
 	ctx      context.Context
 	cancel   context.CancelFunc
+	failed   bool // an ERROR was sent, only handleConn touches this
 }
 
 func NewClient(parent context.Context, conn net.Conn, server *Server) *Client {

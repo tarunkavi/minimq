@@ -9,27 +9,27 @@ import (
 )
 
 type Server struct {
-	addr   string
+	cfg    Config
 	queues map[string]*Queue
 	mu     sync.RWMutex //lock to protect queus map.
 }
 
-func NewServer(addr string) *Server {
+func NewServer(cfg Config) *Server {
 	return &Server{
-		addr:   addr,
+		cfg:    cfg,
 		queues: make(map[string]*Queue),
 	}
 }
 
 // ListenAndServe runs until ctx is cancelled, then waits for every client to be cleaned up.
 func (s *Server) ListenAndServe(ctx context.Context) error {
-	listener, err := net.Listen("tcp", s.addr)
+	listener, err := net.Listen("tcp", s.cfg.Addr)
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
 	context.AfterFunc(ctx, func() { listener.Close() }) // makes Accept return
-	log.Printf("minimq listening on %s", s.addr)
+	log.Printf("minimq listening on %s", s.cfg.Addr)
 
 	var clients sync.WaitGroup
 	for {
@@ -71,7 +71,7 @@ func (s *Server) queue(destination string) *Queue {
 	if q, ok := s.queues[name]; ok { // another client created it in the meantime
 		return q
 	}
-	q = NewQueue(name)
+	q = NewQueue(name, s.cfg.MaxMessages)
 	s.queues[name] = q
 	go q.Run()
 	return q

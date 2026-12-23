@@ -18,6 +18,14 @@ Start the server:
 go run .
 ```
 
+Settings, with their defaults:
+
+```bash
+go run . -addr :5672 -max-messages 10000
+```
+
+When a queue holds `-max-messages` messages, it rejects new ones: the sender gets an `ERROR` frame and is disconnected.
+
 In another terminal, send a message:
 
 ```bash
@@ -54,5 +62,4 @@ Disadvantages:
 - **Unbuffered mailbox.** Every sender waits until `Run` takes its message.
 - **One core per queue.** A single busy queue cannot use more than one CPU core.
 - **Memory only.** The server loses all messages when it stops.
-- **No replies.** The server sends nothing back, so real STOMP clients wait forever for `CONNECTED`.
 - **Bad input closes the connection.** One malformed frame ends the client's session.

@@ -4,7 +4,9 @@ set -u
 
 cd "$(dirname "$0")/.."
 
-ADDR=localhost:5672
+PORT=${PORT:-25672} # not 5672, so the test can run next to a normal server
+ADDR=localhost:$PORT
+MAX_MESSAGES=20
 TMP=$(mktemp -d)
 PIDS=()
 FAILED=0
@@ -37,8 +39,8 @@ subscribe() {
 	PIDS+=($!)
 }
 
-if lsof -nP -iTCP:5672 -sTCP:LISTEN >/dev/null; then
-	echo "port 5672 is already in use, stop the other server first"
+if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null; then
+	echo "port $PORT is already in use, choose another one with PORT=..."
 	exit 1
 fi
 
@@ -47,11 +49,12 @@ go build -o "$TMP/send" ./testing/send || exit 1
 go build -o "$TMP/subscribe" ./testing/subscribe || exit 1
 go build -o "$TMP/unsubscribe" ./testing/unsubscribe || exit 1
 go build -o "$TMP/connect" ./testing/connect || exit 1
+go build -o "$TMP/receipt" ./testing/receipt || exit 1
 
-"$TMP/minimq" >"$TMP/server.log" 2>&1 &
+"$TMP/minimq" -addr "$ADDR" -max-messages "$MAX_MESSAGES" >"$TMP/server.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 50); do
-	nc -z localhost 5672 2>/dev/null && break
+	nc -z localhost "$PORT" 2>/dev/null && break
 	sleep 0.1
 done
 
@@ -61,6 +64,9 @@ echo "Test 0: UNSUBSCRIBE"
 
 echo "Test 0b: CONNECT"
 "$TMP/connect" -addr "$ADDR" || FAILED=1
+
+echo "Test 0c: RECEIPT and the queue limit"
+"$TMP/receipt" -addr "$ADDR" -max "$MAX_MESSAGES" || FAILED=1
 
 echo "Test 1: messages sent before anyone subscribes wait in the queue"
 send "early-1"
