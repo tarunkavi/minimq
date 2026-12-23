@@ -93,6 +93,22 @@ else
 	fail "expected 10 messages in total, got sub-a=$a, sub-b=$b"
 fi
 
+echo "Test 4: Ctrl+C stops the server cleanly while clients are connected"
+server=${PIDS[0]}
+kill -INT "$server"
+for _ in $(seq 50); do
+	kill -0 "$server" 2>/dev/null || break
+	sleep 0.1
+done
+if kill -0 "$server" 2>/dev/null; then
+	fail "the server is still running after 5 seconds"
+	kill -9 "$server"
+elif wait "$server" && grep -q "minimq stopped" "$TMP/server.log"; then
+	pass "the server closed its clients and exited with code 0"
+else
+	fail "the server did not exit cleanly"
+fi
+
 echo
 echo "--- server log ---"
 cat "$TMP/server.log"

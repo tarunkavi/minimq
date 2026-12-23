@@ -30,8 +30,8 @@ type Client struct {
 	cancel   context.CancelFunc
 }
 
-func NewClient(conn net.Conn, server *Server) *Client {
-	ctx, cancel := context.WithCancel(context.Background())
+func NewClient(parent context.Context, conn net.Conn, server *Server) *Client {
+	ctx, cancel := context.WithCancel(parent) // cancelled when the server shuts down
 	return &Client{
 		conn:     conn,
 		codec:    NewStompCodec(conn),
@@ -73,11 +73,12 @@ func (c *Client) handleConn() {
 	log.Printf("client connected: %s", addr)
 
 	c.startWriter()
+	context.AfterFunc(c.ctx, func() { c.conn.Close() }) // makes ReadFrame return
 
 	for {
 		f, err := c.codec.ReadFrame()
 		if err != nil {
-			if err != io.EOF {
+			if err != io.EOF && c.ctx.Err() == nil {
 				log.Printf("read from %s: %v", addr, err)
 			}
 			break

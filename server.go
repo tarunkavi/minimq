@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net"
 	"sync"
@@ -21,24 +22,38 @@ func NewServer(addr string) *Server {
 	}
 }
 
-func (s *Server) ListenAndServe() error {
+// ListenAndServe runs until ctx is cancelled, then waits for every client to be cleaned up.
+func (s *Server) ListenAndServe(ctx context.Context) error {
 	listener, err := net.Listen("tcp", s.addr)
 	if err != nil {
 		return err
 	}
 	s.listener = listener
 	defer listener.Close()
+	context.AfterFunc(ctx, func() { listener.Close() }) // makes Accept return
 	log.Printf("minimq listening on %s", s.addr)
 
+	var clients sync.WaitGroup
 	for {
 		conn, err := listener.Accept()
+		if ctx.Err() != nil {
+			if err == nil {
+				conn.Close()
+			}
+			break
+		}
 		if err != nil {
 			log.Printf("accept: %v", err)
 			continue
 		}
 
-		go NewClient(conn, s).handleConn()
+		clients.Go(NewClient(ctx, conn, s).handleConn)
 	}
+
+	log.Printf("shutting down")
+	clients.Wait()
+	log.Printf("minimq stopped")
+	return nil
 }
 
 func (s *Server) getQueue(name string) (*Queue, bool) {
