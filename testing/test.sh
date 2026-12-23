@@ -43,7 +43,7 @@ if lsof -nP -iTCP:5672 -sTCP:LISTEN >/dev/null; then
 fi
 
 go build -o "$TMP/minimq" . || exit 1
-go build -o "$TMP/send" ./testing || exit 1
+go build -o "$TMP/send" ./testing/send || exit 1
 go build -o "$TMP/subscribe" ./testing/subscribe || exit 1
 go build -o "$TMP/unsubscribe" ./testing/unsubscribe || exit 1
 go build -o "$TMP/connect" ./testing/connect || exit 1

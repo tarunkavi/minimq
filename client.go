@@ -5,14 +5,9 @@ import (
 	"io"
 	"log"
 	"net"
-	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/go-stomp/stomp/v3/frame"
 )
-
-const stompVersion = "1.2"
 
 /*
 Outgoing is the channel to write back to client.
@@ -96,76 +91,14 @@ func (c *Client) handleConn() {
 
 	log.Printf("client disconnected: %s", addr)
 }
+
 func (c *Client) Close() {
 	c.cancel()
 	for id, sub := range c.subs {
-		sub.queue.mailbox <- QueueOp{Kind: OpUnsubscribe, Sub: sub}
+		sub.queue.Unsubscribe(sub)
 		delete(c.subs, id)
 	}
 	c.conn.Close()
-}
-
-func (c *Client) handleFrame(f *frame.Frame) {
-	addr := c.conn.RemoteAddr()
-	switch f.Command {
-	case frame.CONNECT, frame.STOMP:
-		c.handleConnect(f)
-	case frame.SEND:
-		name := strings.TrimPrefix(f.Header.Get(frame.Destination), "/queue/")
-		queue, ok := c.server.getQueue(name)
-		if !ok {
-			queue = c.server.insertQueue(name)
-		}
-		queue.mailbox <- QueueOp{Kind: OpEnqueue, Body: f.Body}
-	case frame.SUBSCRIBE:
-		id := f.Header.Get(frame.Id)
-		if _, exists := c.subs[id]; exists {
-			log.Printf("from %s: subscription id %q already in use", addr, id)
-			return
-		}
-		destination := f.Header.Get(frame.Destination)
-		name := strings.TrimPrefix(destination, "/queue/")
-		queue, ok := c.server.getQueue(name)
-		if !ok {
-			queue = c.server.insertQueue(name)
-		}
-		sub := &Subscriber{
-			id:          id,
-			destination: destination,
-			queue:       queue,
-			outputData:  make(chan []byte, 1),
-		}
-		c.subs[id] = sub
-		go c.forward(sub)
-		queue.mailbox <- QueueOp{Kind: OpSubscribe, Sub: sub}
-	case frame.UNSUBSCRIBE:
-		id := f.Header.Get(frame.Id)
-		sub, ok := c.subs[id]
-		if !ok {
-			log.Printf("from %s: no subscription with id %q", addr, id)
-			return
-		}
-		sub.queue.mailbox <- QueueOp{Kind: OpUnsubscribe, Sub: sub}
-		delete(c.subs, id)
-	default:
-		log.Printf("from %s: operation not known: %s", addr, f.Command)
-	}
-}
-
-// handleConnect answers CONNECTED, or ERROR if the client does not speak our STOMP version.
-func (c *Client) handleConnect(f *frame.Frame) {
-	versions := strings.Split(f.Header.Get(frame.AcceptVersion), ",")
-	if !slices.Contains(versions, stompVersion) {
-		c.reply(frame.New(frame.ERROR,
-			frame.Version, stompVersion,
-			frame.Message, "unsupported version, this server speaks STOMP "+stompVersion,
-		))
-		return
-	}
-	c.reply(frame.New(frame.CONNECTED,
-		frame.Version, stompVersion,
-		frame.HeartBeat, "0,0", // no heartbeats
-	))
 }
 
 // reply hands a frame to the writer, or gives up if the connection is closing.
@@ -173,25 +106,5 @@ func (c *Client) reply(f *frame.Frame) {
 	select {
 	case c.outgoing <- f:
 	case <-c.ctx.Done():
-	}
-}
-
-// forward to
-func (c *Client) forward(sub *Subscriber) {
-	count := 0
-	for data := range sub.outputData { //this is read only hence no need of any mutex for the writes in handleFrame.
-		sub.queue.mailbox <- QueueOp{Kind: OpReady} // the slot in outputData is free again, so the queue can deliver the next message
-		f := frame.New(frame.MESSAGE,
-			frame.Subscription, sub.id,
-			frame.Destination, sub.destination,
-			frame.MessageId, sub.id+"-"+strconv.Itoa(count),
-		)
-		count++
-		f.Body = data
-		select {
-		case c.outgoing <- f:
-		case <-c.ctx.Done():
-			// connection is closing: drop the message but keep reading until the queue closes outputData
-		}
 	}
 }

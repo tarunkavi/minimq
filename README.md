@@ -21,7 +21,7 @@ go run .
 In another terminal, send a message:
 
 ```bash
-go run ./testing -dest /queue/orders -body "order 42"
+go run ./testing/send -dest /queue/orders -body "order 42"
 ```
 
 ## How RabbitMQ does it and how minimq does it

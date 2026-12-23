@@ -4,21 +4,20 @@ import (
 	"context"
 	"log"
 	"net"
+	"strings"
 	"sync"
 )
 
 type Server struct {
-	addr     string
-	listener net.Listener
-	queues   map[string]*Queue
-	mu       sync.RWMutex //lock to protect queus map.
+	addr   string
+	queues map[string]*Queue
+	mu     sync.RWMutex //lock to protect queus map.
 }
 
 func NewServer(addr string) *Server {
 	return &Server{
 		addr:   addr,
 		queues: make(map[string]*Queue),
-		mu:     sync.RWMutex{},
 	}
 }
 
@@ -28,7 +27,6 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.listener = listener
 	defer listener.Close()
 	context.AfterFunc(ctx, func() { listener.Close() }) // makes Accept return
 	log.Printf("minimq listening on %s", s.addr)
@@ -56,22 +54,24 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	return nil
 }
 
-func (s *Server) getQueue(name string) (*Queue, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	q, ok := s.queues[name]
-	return q, ok
-}
+// queue returns the queue for a destination such as /queue/orders. The first call
+// for a destination creates its queue and starts the Run goroutine.
+func (s *Server) queue(destination string) *Queue {
+	name := strings.TrimPrefix(destination, "/queue/")
 
-// insertQueue creates the queue and starts its Run goroutine. If another client
-// created it first, it returns that one instead of replacing it.
-func (s *Server) insertQueue(name string) *Queue {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if q, ok := s.queues[name]; ok {
+	s.mu.RLock()
+	q, ok := s.queues[name]
+	s.mu.RUnlock()
+	if ok {
 		return q
 	}
-	q := NewQueue(name)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if q, ok := s.queues[name]; ok { // another client created it in the meantime
+		return q
+	}
+	q = NewQueue(name)
 	s.queues[name] = q
 	go q.Run()
 	return q

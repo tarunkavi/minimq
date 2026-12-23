@@ -17,7 +17,6 @@ const (
 type QueueOp struct {
 	Kind OpKind
 	Body []byte
-	Name string
 	Sub  *Subscriber
 }
 
@@ -28,23 +27,6 @@ type Queue struct {
 	subs     []*Subscriber
 }
 
-type Subscriber struct {
-	id          string
-	destination string
-	queue       *Queue
-	outputData  chan []byte
-}
-
-// send hands data to the subscriber only if it is ready right now, so the queue never waits.
-func (s *Subscriber) send(data []byte) bool {
-	select {
-	case s.outputData <- data:
-		return true
-	default:
-		return false
-	}
-}
-
 func NewQueue(name string) *Queue {
 	return &Queue{
 		name:    name,
@@ -52,6 +34,27 @@ func NewQueue(name string) *Queue {
 	}
 }
 
+// The methods below are how other goroutines talk to the queue. Each one puts an
+// operation in the mailbox and waits until Run takes it.
+
+func (q *Queue) Publish(body []byte) {
+	q.mailbox <- QueueOp{Kind: OpEnqueue, Body: body}
+}
+
+func (q *Queue) Subscribe(sub *Subscriber) {
+	q.mailbox <- QueueOp{Kind: OpSubscribe, Sub: sub}
+}
+
+func (q *Queue) Unsubscribe(sub *Subscriber) {
+	q.mailbox <- QueueOp{Kind: OpUnsubscribe, Sub: sub}
+}
+
+// Ready tells the queue that a subscriber has room for another message.
+func (q *Queue) Ready() {
+	q.mailbox <- QueueOp{Kind: OpReady}
+}
+
+// Run owns the queue's data. Everything below it is only called from this goroutine.
 func (q *Queue) Run() {
 	for op := range q.mailbox {
 		switch op.Kind {
