@@ -1,9 +1,12 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"math/rand/v2"
 )
+
+var ErrQueueFull = errors.New("queue is full")
 
 type OpKind int
 
@@ -18,7 +21,7 @@ type QueueOp struct {
 	Kind   OpKind
 	Body   []byte
 	Sub    *Subscriber
-	Stored chan<- bool // OpEnqueue only: Run answers whether it stored the message
+	Result chan<- error // OpEnqueue only: nil means the message was stored
 }
 
 type Queue struct {
@@ -40,11 +43,11 @@ func NewQueue(name string, maxMessages int) *Queue {
 // The methods below are how other goroutines talk to the queue. Each one puts an
 // operation in the mailbox and waits until Run takes it.
 
-// Publish returns false if the queue is full and the message was not stored.
-func (q *Queue) Publish(body []byte) bool {
-	stored := make(chan bool, 1) // room for the answer, so Run never waits for us
-	q.mailbox <- QueueOp{Kind: OpEnqueue, Body: body, Stored: stored}
-	return <-stored
+// Publish returns nil once the message is stored, or ErrQueueFull if there is no room.
+func (q *Queue) Publish(body []byte) error {
+	result := make(chan error, 1) // room for the answer, so Run never waits for us
+	q.mailbox <- QueueOp{Kind: OpEnqueue, Body: body, Result: result}
+	return <-result
 }
 
 func (q *Queue) Subscribe(sub *Subscriber) {
@@ -68,11 +71,11 @@ func (q *Queue) Run() {
 			log.Printf("queue %s received: %q", q.name, op.Body)
 			if len(q.messages) >= q.maxMessages {
 				log.Printf("queue %s: full with %d messages, rejected", q.name, len(q.messages))
-				op.Stored <- false
+				op.Result <- ErrQueueFull
 				continue
 			}
 			q.Enqueue(op.Body)
-			op.Stored <- true
+			op.Result <- nil // stored
 			q.deliver()
 		case OpSubscribe:
 			q.subs = append(q.subs, op.Sub)

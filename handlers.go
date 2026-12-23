@@ -73,8 +73,8 @@ func (c *Client) handleConnect(f *frame.Frame) error {
 
 func (c *Client) handleSend(f *frame.Frame) error {
 	destination := f.Header.Get(frame.Destination)
-	if !c.server.queue(destination).Publish(f.Body) {
-		return fmt.Errorf("%s is full, message rejected", destination)
+	if err := c.server.queue(destination).Publish(f.Body); err != nil {
+		return fmt.Errorf("send to %s: %w", destination, err)
 	}
 	return nil
 }
