@@ -19,7 +19,12 @@ func main() {
 	defer stop()
 	context.AfterFunc(ctx, stop) // a second Ctrl+C kills the server right away
 
-	server := NewServer(cfg)
+	wals, err := NewWALStore(cfg.DataDir)
+	if err != nil {
+		log.Fatalf("create WAL store: %v", err)
+	}
+
+	server := NewServer(cfg, wals)
 	if err := server.ListenAndServe(ctx); err != nil {
 		log.Fatalf("listen on %s: %v", cfg.Addr, err)
 	}

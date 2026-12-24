@@ -44,7 +44,6 @@ func (c *Client) handleFrame(f *frame.Frame) {
 	}
 }
 
-// fail sends an ERROR frame. The writer closes the connection after sending it.
 func (c *Client) fail(err error, receipt string) {
 	log.Printf("from %s: %v", c.conn.RemoteAddr(), err)
 	c.failed = true
@@ -73,7 +72,11 @@ func (c *Client) handleConnect(f *frame.Frame) error {
 
 func (c *Client) handleSend(f *frame.Frame) error {
 	destination := f.Header.Get(frame.Destination)
-	if err := c.server.queue(destination).Publish(f.Body); err != nil {
+	queue, err := c.server.queue(destination)
+	if err != nil {
+		return err
+	}
+	if err := queue.Publish(f.Body); err != nil {
 		return fmt.Errorf("send to %s: %w", destination, err)
 	}
 	return nil
@@ -85,7 +88,11 @@ func (c *Client) handleSubscribe(f *frame.Frame) error {
 		return fmt.Errorf("subscription id %q already in use", id)
 	}
 	destination := f.Header.Get(frame.Destination)
-	sub := NewSubscriber(id, destination, c.server.queue(destination))
+	queue, err := c.server.queue(destination)
+	if err != nil {
+		return err
+	}
+	sub := NewSubscriber(id, destination, queue)
 	c.subs[id] = sub
 	go c.forward(sub)
 	sub.queue.Subscribe(sub)

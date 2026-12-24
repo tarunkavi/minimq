@@ -51,7 +51,7 @@ go build -o "$TMP/unsubscribe" ./testing/unsubscribe || exit 1
 go build -o "$TMP/connect" ./testing/connect || exit 1
 go build -o "$TMP/receipt" ./testing/receipt || exit 1
 
-"$TMP/minimq" -addr "$ADDR" -max-messages "$MAX_MESSAGES" >"$TMP/server.log" 2>&1 &
+"$TMP/minimq" -addr "$ADDR" -max-messages "$MAX_MESSAGES" -data-dir "$TMP/data" >"$TMP/server.log" 2>&1 &
 PIDS+=($!)
 for _ in $(seq 50); do
 	nc -z localhost "$PORT" 2>/dev/null && break

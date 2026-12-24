@@ -6,7 +6,10 @@ import (
 	"math/rand/v2"
 )
 
-var ErrQueueFull = errors.New("queue is full")
+var (
+	ErrQueueFull = errors.New("queue is full")
+	ErrNotSaved  = errors.New("could not save message")
+)
 
 type OpKind int
 
@@ -30,20 +33,22 @@ type Queue struct {
 	messages    [][]byte // not sure how efficient is the slices internally as a queue
 	mailbox     chan QueueOp
 	subs        []*Subscriber
+	wal         *WAL // only Run writes to it
 }
 
-func NewQueue(name string, maxMessages int) *Queue {
+func NewQueue(name string, maxMessages int, wal *WAL) *Queue {
 	return &Queue{
 		name:        name,
 		maxMessages: maxMessages,
 		mailbox:     make(chan QueueOp),
+		wal:         wal,
 	}
 }
 
 // The methods below are how other goroutines talk to the queue. Each one puts an
 // operation in the mailbox and waits until Run takes it.
 
-// Publish returns nil once the message is stored, or ErrQueueFull if there is no room.
+// Publish returns nil once the message is stored, ErrQueueFull if there is no room,
 func (q *Queue) Publish(body []byte) error {
 	result := make(chan error, 1) // room for the answer, so Run never waits for us
 	q.mailbox <- QueueOp{Kind: OpEnqueue, Body: body, Result: result}
@@ -72,6 +77,11 @@ func (q *Queue) Run() {
 			if len(q.messages) >= q.maxMessages {
 				log.Printf("queue %s: full with %d messages, rejected", q.name, len(q.messages))
 				op.Result <- ErrQueueFull
+				continue
+			}
+			if err := q.wal.Append(op.Body); err != nil {
+				log.Printf("queue %s: append to WAL: %v", q.name, err) // the client does not get to see the file path
+				op.Result <- ErrNotSaved
 				continue
 			}
 			q.Enqueue(op.Body)
@@ -135,7 +145,7 @@ func (q *Queue) Dequeue() ([]byte, bool) {
 		return nil, false
 	}
 	msg := q.messages[0]
-	q.messages[0] = nil // let Go free the message
+	q.messages[0] = nil // signal the go's GC to free this
 	q.messages = q.messages[1:]
 	return msg, true
 }
