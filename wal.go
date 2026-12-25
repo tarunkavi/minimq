@@ -8,10 +8,19 @@ import (
 	"path/filepath"
 )
 
-// A WAL file is a sequence of records, one per message, with nothing between them:
+// A WAL file is a sequence of records with nothing between them:
 //
-//	| length: 4 bytes, big endian | body: length bytes |
-const lengthSize = 4
+//	| body length: 4 bytes | type: 1 byte | message id: 8 bytes | body |
+//
+// The numbers are big endian.
+const headerSize = 4 + 1 + 8
+
+type recordType byte
+
+const (
+	recordEnqueue recordType = 1 // the message was added to the queue
+	recordDequeue recordType = 2 // the message is done: ACKed, or handed to an ack:auto subscriber. Has no body
+)
 
 type WAL struct {
 	fileName string // hash of queue
@@ -44,8 +53,8 @@ We do not need Fsync here. If sync is needed, if we  we want Data to survive the
 But here we only want the data to survive the queue crashing. Perhaps we can add the sync afterwards
 Here simply writeAt Hand over data to operating system which the operating system will buffer to the disk.
 */
-func (w *WAL) Append(data []byte) error {
-	n, err := w.file.WriteAt(encodeRecord(data), w.offset)
+func (w *WAL) Append(kind recordType, msg Message) error {
+	n, err := w.file.WriteAt(encodeRecord(kind, msg), w.offset)
 	if err != nil {
 		return err
 	}
@@ -53,11 +62,13 @@ func (w *WAL) Append(data []byte) error {
 	return nil
 }
 
-// encodeRecord puts the length in front of body, in the format described at the top.
-func encodeRecord(body []byte) []byte {
-	record := make([]byte, 0, lengthSize+len(body))
-	record = binary.BigEndian.AppendUint32(record, uint32(len(body)))
-	return append(record, body...)
+// encodeRecord builds a record in the format described at the top.
+func encodeRecord(kind recordType, msg Message) []byte {
+	record := make([]byte, 0, headerSize+len(msg.body))
+	record = binary.BigEndian.AppendUint32(record, uint32(len(msg.body)))
+	record = append(record, byte(kind))
+	record = binary.BigEndian.AppendUint64(record, msg.id)
+	return append(record, msg.body...)
 }
 
 type WALStore struct {

@@ -9,9 +9,10 @@ import (
 )
 
 var (
-	ErrQueueFull  = errors.New("queue is full")
-	ErrNotSaved   = errors.New("could not save message")
-	ErrNotUnacked = errors.New("message is not waiting for an ACK from this subscription")
+	ErrQueueFull   = errors.New("queue is full")
+	ErrNotSaved    = errors.New("could not save message")
+	ErrAckNotSaved = errors.New("could not save the ACK")
+	ErrNotUnacked  = errors.New("message is not waiting for an ACK from this subscription")
 )
 
 type OpKind int
@@ -109,12 +110,13 @@ func (q *Queue) Run() {
 				op.Result <- ErrQueueFull
 				continue
 			}
-			if err := q.wal.Append(op.Body); err != nil {
+			msg := Message{id: q.lastID + 1, body: op.Body}
+			if err := q.wal.Append(recordEnqueue, msg); err != nil {
 				log.Printf("queue %s: append to WAL: %v", q.name, err) // the client does not get to see the file path
 				op.Result <- ErrNotSaved
 				continue
 			}
-			q.Enqueue(op.Body)
+			q.Enqueue(msg)
 			op.Result <- nil // stored
 			q.deliver()
 		case OpSubscribe:
@@ -133,6 +135,11 @@ func (q *Queue) Run() {
 			d, ok := q.unacked[op.MsgID]
 			if !ok || d.sub != op.Sub {
 				op.Result <- ErrNotUnacked
+				continue
+			}
+			if err := q.wal.Append(recordDequeue, Message{id: op.MsgID}); err != nil {
+				log.Printf("queue %s: append to WAL: %v", q.name, err)
+				op.Result <- ErrAckNotSaved // the message stays in unacked
 				continue
 			}
 			delete(q.unacked, op.MsgID)
@@ -154,6 +161,9 @@ func (q *Queue) deliver() {
 		q.Dequeue()
 		if sub.needsAck {
 			q.unacked[msg.id] = delivery{msg: msg, sub: sub}
+		} else if err := q.wal.Append(recordDequeue, Message{id: msg.id}); err != nil { // no ACK will come, so it is done now
+			// too late to take it back: it is sent again after a restart
+			log.Printf("queue %s: append to WAL: %v", q.name, err)
 		}
 	}
 }
@@ -196,9 +206,9 @@ func (q *Queue) requeue(sub *Subscriber) int {
 	return len(q.messages) - before
 }
 
-func (q *Queue) Enqueue(body []byte) {
-	q.lastID++
-	q.messages = append(q.messages, Message{id: q.lastID, body: body})
+func (q *Queue) Enqueue(msg Message) {
+	q.lastID = msg.id
+	q.messages = append(q.messages, msg)
 }
 
 func (q *Queue) Dequeue() (Message, bool) {
