@@ -44,7 +44,7 @@ type delivery struct {
 }
 
 /*
-Esentially reader writer problem that we face for queues like this are solved by mailbox channel(multireader and multiwriter channel)
+Esentially reader writer problem that we face for queues like this are solved by mailbox channel (many writers, one reader: Run)
 */
 type Queue struct {
 	name        string
