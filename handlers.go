@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,6 +31,8 @@ func (c *Client) handleFrame(f *frame.Frame) {
 		err = c.handleSubscribe(f)
 	case frame.UNSUBSCRIBE:
 		c.handleUnsubscribe(f)
+	case frame.ACK:
+		err = c.handleAck(f)
 	case frame.DISCONNECT:
 		// nothing to do: the client closes the connection once it has its RECEIPT
 	default:
@@ -87,16 +90,33 @@ func (c *Client) handleSubscribe(f *frame.Frame) error {
 	if _, exists := c.subs[id]; exists {
 		return fmt.Errorf("subscription id %q already in use", id)
 	}
+	needsAck, err := parseAckMode(f.Header.Get(frame.Ack))
+	if err != nil {
+		return err
+	}
 	destination := f.Header.Get(frame.Destination)
 	queue, err := c.server.queue(destination)
 	if err != nil {
 		return err
 	}
-	sub := NewSubscriber(id, destination, queue)
+	sub := NewSubscriber(id, destination, queue, needsAck)
 	c.subs[id] = sub
 	go c.forward(sub)
 	sub.queue.Subscribe(sub)
 	return nil
+}
+
+// parseAckMode reads the ack header of a SUBSCRIBE frame and reports whether the
+// subscriber will ACK its messages.
+func parseAckMode(mode string) (needsAck bool, err error) {
+	switch mode {
+	case "", frame.AckAuto: // auto is the default in STOMP
+		return false, nil
+	case frame.AckClientIndividual:
+		return true, nil
+	default: // includes frame.AckClient, where one ACK covers all earlier messages too
+		return false, fmt.Errorf("ack mode %q not supported, use auto or client-individual", mode)
+	}
 }
 
 // handleUnsubscribe ignores an unknown id: the client is already not subscribed.
@@ -109,4 +129,26 @@ func (c *Client) handleUnsubscribe(f *frame.Frame) {
 	}
 	sub.queue.Unsubscribe(sub)
 	delete(c.subs, id)
+}
+
+// handleAck reads an id such as 3-42, which forward put in the MESSAGE's ack header:
+// subscription 3, message 42.
+func (c *Client) handleAck(f *frame.Frame) error {
+	id := f.Header.Get(frame.Id)
+	dash := strings.LastIndex(id, "-") // the last one, because a subscription id can contain dashes too
+	if dash < 0 {
+		return fmt.Errorf("ack: invalid id %q", id)
+	}
+	msgID, err := strconv.ParseUint(id[dash+1:], 10, 64)
+	if err != nil {
+		return fmt.Errorf("ack: invalid id %q", id)
+	}
+	sub, ok := c.subs[id[:dash]]
+	if !ok {
+		return fmt.Errorf("ack %q: no such subscription", id)
+	}
+	if err := sub.queue.Ack(sub, msgID); err != nil {
+		return fmt.Errorf("ack %q: %w", id, err)
+	}
+	return nil
 }
