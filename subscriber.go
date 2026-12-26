@@ -43,6 +43,7 @@ func (c *Client) forward(sub *Subscriber) {
 			frame.Subscription, sub.id,
 			frame.Destination, sub.destination,
 			frame.MessageId, sub.id+"-"+strconv.Itoa(count),
+			frame.ContentLength, strconv.Itoa(len(msg.body)), // without it, a zero byte in the body would end the frame early
 		)
 		if sub.needsAck {
 			f.Header.Add(frame.Ack, sub.id+"-"+strconv.FormatUint(msg.id, 10)) // the client sends this back in its ACK
