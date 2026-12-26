@@ -21,7 +21,7 @@ What minimq needs to be a basic working queue.
 ### Saving to disk
 
 - ✅ Write messages to a log file (WAL), one per queue
-- ⬜ Reload the log on startup
+- ✅ Reload the log after a restart, when a queue is first used
 - ⬜ Clean up acknowledged messages
 
 ## Deferred

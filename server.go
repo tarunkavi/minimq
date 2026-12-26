@@ -58,7 +58,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 }
 
 // queue returns the queue for a destination such as /queue/orders. The first call
-// for a destination creates its queue and WAL, and starts the Run goroutine.
+// for a destination opens its WAL, loads the messages left in it, and starts the Run goroutine.
 func (s *Server) queue(destination string) (*Queue, error) {
 	name := strings.TrimPrefix(destination, "/queue/")
 
@@ -80,9 +80,17 @@ func (s *Server) queue(destination string) (*Queue, error) {
 		log.Printf("open WAL for queue %q: %v", name, err) // the client does not get to see the file path
 		return nil, fmt.Errorf("could not open queue %q", name)
 	}
+	messages, lastID, err := wal.Load()
+	if err != nil {
+		wal.file.Close()
+		log.Printf("load WAL for queue %q: %v", name, err)
+		return nil, fmt.Errorf("could not open queue %q", name)
+	}
 	s.wals.Register(name, wal)
 
 	q = NewQueue(name, s.cfg.MaxMessages, wal)
+	q.messages, q.lastID = messages, lastID // Run has not started yet, so this is safe
+	log.Printf("queue %s: %d messages loaded from the WAL", name, len(messages))
 	s.queues[name] = q
 	go q.Run()
 	return q, nil
