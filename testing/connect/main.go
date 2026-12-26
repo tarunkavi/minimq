@@ -16,7 +16,6 @@ var addr = flag.String("addr", "localhost:5672", "server address")
 
 const dest = "/queue/connect-test"
 
-// realClient connects with the go-stomp library, then sends itself a message.
 func realClient() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -24,7 +23,7 @@ func realClient() error {
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
-	defer conn.MustDisconnect() // Disconnect would wait for a RECEIPT, which the server does not send yet
+	defer conn.MustDisconnect()
 
 	sub, err := conn.Subscribe(dest, stomp.AckAuto)
 	if err != nil {
@@ -47,7 +46,6 @@ func realClient() error {
 	}
 }
 
-// oldVersion expects an ERROR frame, then a closed connection.
 func oldVersion() error {
 	c, err := net.Dial("tcp", *addr)
 	if err != nil {

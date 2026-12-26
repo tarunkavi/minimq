@@ -34,28 +34,25 @@ type QueueOp struct {
 }
 
 type Message struct {
-	id   uint64 // unique within its queue, counts up from 1
+	id   uint64
 	body []byte
 }
 
 // delivery is a message that was sent and is waiting for its ACK.
 type delivery struct {
 	msg Message
-	sub *Subscriber // who has to send the ACK
+	sub *Subscriber
 }
 
-/*
-Esentially reader writer problem that we face for queues like this are solved by mailbox channel (many writers, one reader: Run)
-*/
 type Queue struct {
 	name        string
 	maxMessages int
-	messages    []Message           // not sure how efficient is the slices internally as a queue
-	lastID      uint64              // id of the newest message
-	unacked     map[uint64]delivery // by message id, only for subscribers that send ACKs
+	messages    []Message
+	lastID      uint64
+	unacked     map[uint64]delivery
 	mailbox     chan QueueOp
 	subs        []*Subscriber
-	wal         *WAL // only Run writes to it
+	wal         *WAL
 }
 
 func NewQueue(name string, maxMessages int, wal *WAL) *Queue {
@@ -68,10 +65,6 @@ func NewQueue(name string, maxMessages int, wal *WAL) *Queue {
 	}
 }
 
-// The methods below are how other goroutines talk to the queue. Each one puts an
-// operation in the mailbox and waits until Run takes it.
-
-// Publish returns nil once the message is stored, ErrQueueFull if there is no room,
 func (q *Queue) Publish(body []byte) error {
 	result := make(chan error, 1) // room for the answer, so Run never waits for us
 	q.mailbox <- QueueOp{Kind: OpEnqueue, Body: body, Result: result}
@@ -86,15 +79,12 @@ func (q *Queue) Unsubscribe(sub *Subscriber) {
 	q.mailbox <- QueueOp{Kind: OpUnsubscribe, Sub: sub}
 }
 
-// Ready tells the queue that a subscriber has room for another message.
 func (q *Queue) Ready() {
 	q.mailbox <- QueueOp{Kind: OpReady}
 }
 
-// Ack deletes a message that sub has finished processing. It returns ErrNotUnacked
-// if sub is not holding that message.
 func (q *Queue) Ack(sub *Subscriber, msgID uint64) error {
-	result := make(chan error, 1) // room for the answer, so Run never waits for us
+	result := make(chan error, 1)
 	q.mailbox <- QueueOp{Kind: OpAck, Sub: sub, MsgID: msgID, Result: result}
 	return <-result
 }
@@ -112,12 +102,12 @@ func (q *Queue) Run() {
 			}
 			msg := Message{id: q.lastID + 1, body: op.Body}
 			if err := q.wal.Append(recordEnqueue, msg); err != nil {
-				log.Printf("queue %s: append to WAL: %v", q.name, err) // the client does not get to see the file path
+				log.Printf("queue %s: append to WAL: %v", q.name, err)
 				op.Result <- ErrNotSaved
 				continue
 			}
 			q.Enqueue(msg)
-			op.Result <- nil // stored
+			op.Result <- nil
 			q.deliver()
 		case OpSubscribe:
 			q.subs = append(q.subs, op.Sub)
@@ -128,7 +118,7 @@ func (q *Queue) Run() {
 			close(op.Sub.outputData)
 			requeued := q.requeue(op.Sub)
 			log.Printf("queue %s: subscriber removed, %d total, %d messages requeued", q.name, len(q.subs), requeued)
-			q.deliver() // another subscriber may be free to take them
+			q.deliver()
 		case OpReady: // forward saying that i am ready to receive a new message
 			q.deliver()
 		case OpAck:
@@ -139,7 +129,7 @@ func (q *Queue) Run() {
 			}
 			if err := q.wal.Append(recordDequeue, Message{id: op.MsgID}); err != nil {
 				log.Printf("queue %s: append to WAL: %v", q.name, err)
-				op.Result <- ErrAckNotSaved // the message stays in unacked
+				op.Result <- ErrAckNotSaved
 				continue
 			}
 			delete(q.unacked, op.MsgID)
@@ -156,20 +146,18 @@ func (q *Queue) deliver() {
 		msg := q.messages[0]
 		sub := q.sendToAnySub(msg)
 		if sub == nil {
-			return // every subscriber is busy, the message stays at the front of the queue
+			return
 		}
 		q.Dequeue()
 		if sub.needsAck {
 			q.unacked[msg.id] = delivery{msg: msg, sub: sub}
-		} else if err := q.wal.Append(recordDequeue, Message{id: msg.id}); err != nil { // no ACK will come, so it is done now
+		} else if err := q.wal.Append(recordDequeue, Message{id: msg.id}); err != nil {
 			// too late to take it back: it is sent again after a restart
 			log.Printf("queue %s: append to WAL: %v", q.name, err)
 		}
 	}
 }
 
-// sendToAnySub starts at a random subscriber and tries each one once.
-// It returns the one that took the message, or nil if all are busy.
 func (q *Queue) sendToAnySub(msg Message) *Subscriber {
 	start := rand.IntN(len(q.subs)) // make it roundrobin afterwords
 	for i := range len(q.subs) {
@@ -181,7 +169,6 @@ func (q *Queue) sendToAnySub(msg Message) *Subscriber {
 	return nil
 }
 
-// optimization for remove from slice. since a direct remove clause data reallocation of the next n elements
 func (q *Queue) removeSub(sub *Subscriber) {
 	for i, s := range q.subs {
 		if s == sub {

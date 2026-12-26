@@ -11,7 +11,7 @@ type Subscriber struct {
 	destination string
 	queue       *Queue
 	outputData  chan Message
-	needsAck    bool // true for ack:client-individual
+	needsAck    bool
 }
 
 func NewSubscriber(id, destination string, queue *Queue, needsAck bool) *Subscriber {
@@ -24,7 +24,6 @@ func NewSubscriber(id, destination string, queue *Queue, needsAck bool) *Subscri
 	}
 }
 
-// send hands msg to the subscriber only if it is ready right now, so the queue never waits.
 func (s *Subscriber) send(msg Message) bool {
 	select {
 	case s.outputData <- msg:
@@ -37,8 +36,8 @@ func (s *Subscriber) send(msg Message) bool {
 // forward takes a subscription's messages from the queue and hands them to the writer as MESSAGE frames.
 func (c *Client) forward(sub *Subscriber) {
 	count := 0
-	for msg := range sub.outputData { //this is read only hence no need of any mutex for the writes in handleSubscribe.
-		sub.queue.Ready() // the slot in outputData is free again, so the queue can deliver the next message
+	for msg := range sub.outputData {
+		sub.queue.Ready()
 		f := frame.New(frame.MESSAGE,
 			frame.Subscription, sub.id,
 			frame.Destination, sub.destination,

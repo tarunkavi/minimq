@@ -8,10 +8,9 @@ import (
 type Config struct {
 	Addr        string
 	DataDir     string
-	MaxMessages int // most messages one queue holds before it rejects new ones
+	MaxMessages int
 }
 
-// loadConfig reads the settings from the command line.
 func loadConfig() (Config, error) {
 	var cfg Config
 	flag.StringVar(&cfg.Addr, "addr", ":5672", "address to listen on")

@@ -25,17 +25,16 @@ const headerSize = 4 + 1 + 8
 type recordType byte
 
 const (
-	recordEnqueue recordType = 1 // the message was added to the queue
+	recordEnqueue recordType = 1
 	recordDequeue recordType = 2 // the message is done: ACKed, or handed to an ack:auto subscriber. Has no body
 )
 
 type WAL struct {
-	fileName string // hash of queue
+	fileName string
 	file     *os.File
-	offset   int64 // end of the last record written, so the next one starts here
+	offset   int64
 }
 
-// NewWAL opens the queue's file in dir, or creates it if it does not exist yet.
 func NewWAL(dir, queueName string) (*WAL, error) {
 	fileName := walFileName(queueName)
 	file, err := os.OpenFile(filepath.Join(dir, fileName), os.O_RDWR|os.O_CREATE, 0o600)
@@ -50,16 +49,11 @@ func NewWAL(dir, queueName string) (*WAL, error) {
 	return &WAL{
 		fileName: fileName,
 		file:     file,
-		offset:   info.Size(), // continue after what is already in the file 0 at the start but size if the program is restarting
+		offset:   info.Size(),
 	}, nil
 }
 
-/*
-IMP:
-We do not need Fsync here. If sync is needed, if we  we want Data to survive the power cut.
-But here we only want the data to survive the queue crashing. Perhaps we can add the sync afterwards
-Here simply writeAt Hand over data to operating system which the operating system will buffer to the disk.
-*/
+// No fsync, so messages survive a minimq crash but not a power cut.
 func (w *WAL) Append(kind recordType, msg Message) error {
 	n, err := w.file.WriteAt(encodeRecord(kind, msg), w.offset)
 	if err != nil {
@@ -70,7 +64,6 @@ func (w *WAL) Append(kind recordType, msg Message) error {
 	return nil
 }
 
-// encodeRecord builds a record in the format described at the top.
 func encodeRecord(kind recordType, msg Message) []byte {
 	record := make([]byte, 0, headerSize+len(msg.body))
 	record = binary.BigEndian.AppendUint32(record, uint32(len(msg.body)))
@@ -82,7 +75,7 @@ func encodeRecord(kind recordType, msg Message) []byte {
 // Load reads the whole file and returns the messages that were enqueued but not dequeued,
 // in their original order, and the highest message id in the file.
 func (w *WAL) Load() (messages []Message, lastID uint64, err error) {
-	r := bufio.NewReader(io.NewSectionReader(w.file, 0, w.offset)) // reads the file in chunks
+	r := bufio.NewReader(io.NewSectionReader(w.file, 0, w.offset))
 	waiting := make(map[uint64]Message)
 	header := make([]byte, headerSize)
 	pos := int64(0) // end of the last complete record
@@ -97,7 +90,7 @@ func (w *WAL) Load() (messages []Message, lastID uint64, err error) {
 			return nil, 0, fmt.Errorf("unknown record type %d at byte %d", kind, pos)
 		}
 		if length > w.offset-pos-headerSize {
-			break // the body is incomplete
+			break
 		}
 		body := make([]byte, length)
 		if _, err := io.ReadFull(r, body); err != nil {
@@ -124,7 +117,7 @@ func (w *WAL) Load() (messages []Message, lastID uint64, err error) {
 }
 
 type WALStore struct {
-	dir  string // folder that holds the WAL files
+	dir  string
 	wals map[string]*WAL
 }
 

@@ -44,7 +44,6 @@ func (c *conn) unsubscribe(id string) {
 	c.write(frame.New(frame.UNSUBSCRIBE, frame.Id, id))
 }
 
-// collect reads MESSAGE frames for d and returns them as "subscription:body".
 func (c *conn) collect(d time.Duration) []string {
 	var got []string
 	c.SetReadDeadline(time.Now().Add(d))
@@ -107,7 +106,6 @@ func main() {
 	check("a new subscriber gets the waiting message", c2.collect(500*time.Millisecond),
 		[]string{"s3:waiting"})
 
-	// Unsubscribe before closing: a subscriber that just disconnects stays in the queue.
 	c2.unsubscribe("s3")
 	time.Sleep(wait)
 

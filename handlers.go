@@ -14,8 +14,6 @@ import (
 
 const stompVersion = "1.2"
 
-// handleFrame runs the handler for a frame, then answers the client: ERROR if the
-// handler failed, or RECEIPT if it worked and the client asked for one.
 func (c *Client) handleFrame(f *frame.Frame) {
 	if c.failed {
 		return // the writer is about to close the connection
@@ -57,7 +55,7 @@ func (c *Client) fail(err error, receipt string) {
 	if receipt != "" {
 		f.Header.Add(frame.ReceiptId, receipt)
 	}
-	c.conn.SetWriteDeadline(time.Now().Add(5 * time.Second)) // do not wait forever for a client that stopped reading
+	c.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	c.reply(f)
 }
 
@@ -68,7 +66,7 @@ func (c *Client) handleConnect(f *frame.Frame) error {
 	}
 	c.reply(frame.New(frame.CONNECTED,
 		frame.Version, stompVersion,
-		frame.HeartBeat, "0,0", // no heartbeats
+		frame.HeartBeat, "0,0",
 	))
 	return nil
 }
@@ -106,11 +104,9 @@ func (c *Client) handleSubscribe(f *frame.Frame) error {
 	return nil
 }
 
-// parseAckMode reads the ack header of a SUBSCRIBE frame and reports whether the
-// subscriber will ACK its messages.
 func parseAckMode(mode string) (needsAck bool, err error) {
 	switch mode {
-	case "", frame.AckAuto: // auto is the default in STOMP
+	case "", frame.AckAuto:
 		return false, nil
 	case frame.AckClientIndividual:
 		return true, nil
@@ -119,7 +115,6 @@ func parseAckMode(mode string) (needsAck bool, err error) {
 	}
 }
 
-// handleUnsubscribe ignores an unknown id: the client is already not subscribed.
 func (c *Client) handleUnsubscribe(f *frame.Frame) {
 	id := f.Header.Get(frame.Id)
 	sub, ok := c.subs[id]

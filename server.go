@@ -13,7 +13,7 @@ type Server struct {
 	cfg    Config
 	wals   *WALStore
 	queues map[string]*Queue
-	mu     sync.RWMutex //lock to protect queus map.
+	mu     sync.RWMutex
 }
 
 func NewServer(cfg Config, wals *WALStore) *Server {
@@ -24,7 +24,6 @@ func NewServer(cfg Config, wals *WALStore) *Server {
 	}
 }
 
-// ListenAndServe runs until ctx is cancelled, then waits for every client to be cleaned up.
 func (s *Server) ListenAndServe(ctx context.Context) error {
 	listener, err := net.Listen("tcp", s.cfg.Addr)
 	if err != nil {
@@ -57,8 +56,6 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	return nil
 }
 
-// queue returns the queue for a destination such as /queue/orders. The first call
-// for a destination opens its WAL, loads the messages left in it, and starts the Run goroutine.
 func (s *Server) queue(destination string) (*Queue, error) {
 	name := strings.TrimPrefix(destination, "/queue/")
 
@@ -77,7 +74,7 @@ func (s *Server) queue(destination string) (*Queue, error) {
 
 	wal, err := NewWAL(s.wals.dir, name)
 	if err != nil {
-		log.Printf("open WAL for queue %q: %v", name, err) // the client does not get to see the file path
+		log.Printf("open WAL for queue %q: %v", name, err)
 		return nil, fmt.Errorf("could not open queue %q", name)
 	}
 	messages, lastID, err := wal.Load()

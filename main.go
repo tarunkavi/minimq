@@ -14,7 +14,6 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// ctx is cancelled by Ctrl+C or by kill
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	context.AfterFunc(ctx, stop) // a second Ctrl+C kills the server right away

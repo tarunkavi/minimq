@@ -31,7 +31,6 @@ func dial() *stomp.Conn {
 	return conn
 }
 
-// send waits for the RECEIPT.
 func send(conn *stomp.Conn, body string) error {
 	return conn.Send(dest, "text/plain", []byte(body), stomp.SendOpt.Receipt)
 }

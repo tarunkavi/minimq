@@ -9,12 +9,6 @@ import (
 	"github.com/go-stomp/stomp/v3/frame"
 )
 
-/*
-Outgoing is the channel to write back to client.
-outputdata is a channel intermediatery used by queue to write to the outgoing channel to write
-
-*/
-
 type Client struct {
 	conn     net.Conn
 	codec    *StompCodec
@@ -27,7 +21,7 @@ type Client struct {
 }
 
 func NewClient(parent context.Context, conn net.Conn, server *Server) *Client {
-	ctx, cancel := context.WithCancel(parent) // cancelled when the server shuts down
+	ctx, cancel := context.WithCancel(parent)
 	return &Client{
 		conn:     conn,
 		codec:    NewStompCodec(conn),
@@ -102,7 +96,6 @@ func (c *Client) Close() {
 	c.conn.Close()
 }
 
-// reply hands a frame to the writer, or gives up if the connection is closing.
 func (c *Client) reply(f *frame.Frame) {
 	select {
 	case c.outgoing <- f:
