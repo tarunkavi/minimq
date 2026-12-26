@@ -7,4 +7,5 @@ run: build
 	./bin/minimq
 
 test:
+	go test -race ./...
 	./testing/test.sh
